@@ -6,6 +6,11 @@
 # TreatB, in both, and (majority) unchanged; missingness is a mix of MAR
 # (random) and MNAR (low-abundance dropout).
 #
+# Two real GO signals are planted so the cookbook's enrichment chapter has
+# something to find: 50 "response to unfolded protein" (GO:0006986) genes go
+# up strongly in TreatA (mildly in TreatB), and 50 "mitochondrial translation"
+# (GO:0032543) genes go down in TreatB only.
+#
 # Writes two tab-separated files to inst/extdata/ that round-trip through
 # optimized_spectronaut_to_se(candidates = NULL). Run from the package root:
 #   Rscript -e ".libPaths('C:/R/R-4.5.3/library'); source('data-raw/make_example_project.R')"
@@ -32,8 +37,16 @@ ann <- AnnotationDbi::select(
   filter(!is.na(UNIPROT), !is.na(GENENAME)) %>%
   distinct(SYMBOL, .keep_all = TRUE)          # one accession per gene symbol
 
+go_genes <- function(id) unique(suppressMessages(
+  AnnotationDbi::select(org.Hs.eg.db, id, "SYMBOL", "GOALL"))$SYMBOL)
+upr  <- sample(intersect(go_genes("GO:0006986"), ann$SYMBOL), 50)
+mito <- sample(setdiff(intersect(go_genes("GO:0032543"), ann$SYMBOL), upr), 50)
+
 stopifnot(nrow(ann) >= n_proteins)
-ann <- ann[sample(nrow(ann), n_proteins), ]
+rest <- ann[!ann$SYMBOL %in% c(upr, mito), ]
+ann  <- rbind(ann[match(c(upr, mito), ann$SYMBOL), ],
+              rest[sample(nrow(rest), n_proteins - 100), ])
+ann  <- ann[sample(nrow(ann)), ]                    # planted rows scattered
 
 ## ---- 2. Run / condition grid ---------------------------------------------
 grid   <- expand.grid(rep = seq_len(n_rep), condition = conditions,
@@ -59,6 +72,14 @@ shift_A <- numeric(n_proteins)
 shift_B <- numeric(n_proteins)
 shift_A[cls %in% c("A_only", "both")] <- fc(sum(cls %in% c("A_only", "both")))
 shift_B[cls %in% c("B_only", "both")] <- fc(sum(cls %in% c("B_only", "both")))
+
+# planted GO signals override the random classes
+is_upr  <- ann$SYMBOL %in% upr
+is_mito <- ann$SYMBOL %in% mito
+shift_A[is_upr]  <- runif(sum(is_upr), 1, 3)
+shift_B[is_upr]  <- runif(sum(is_upr), 0.3, 1)
+shift_A[is_mito] <- 0
+shift_B[is_mito] <- -runif(sum(is_mito), 1, 2.5)
 
 ## ---- 5. Assemble the intensity matrix ------------------------------------
 mat <- matrix(NA_real_, nrow = n_proteins, ncol = n_runs,
