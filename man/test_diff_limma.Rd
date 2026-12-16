@@ -8,7 +8,9 @@ test_diff_limma(
   se,
   design_formula = formula(~0 + condition),
   advanced_contrast = NULL,
-  fdr.type = c("Strimmer's qvalue(t)", "Strimmer's qvalue(p)", "BH", "Storey's qvalue")
+  fdr.type = c("Strimmer's qvalue(t)", "Strimmer's qvalue(p)", "BH", "Storey's qvalue"),
+  n_missing = NULL,
+  perc_missing = NULL
 )
 }
 \arguments{
@@ -21,6 +23,18 @@ Unnamed elements are named by replacing \code{" - "} with \code{"_vs_"},
 so \code{"condA - condB"} alone gives \code{condA_vs_condB_diff} columns.}
 
 \item{fdr.type}{character string specifying the method to use for multiple testing correction. Default is "Strimmer's qvalue(t)".}
+
+\item{n_missing}{Integer or \code{NULL}. Per contrast, drop proteins with
+more than this many missing values in any group the contrast depends on,
+before the multiple-testing correction. Mutually exclusive with
+\code{perc_missing}.}
+
+\item{perc_missing}{Numeric in [0, 1] or \code{NULL}. As \code{n_missing},
+but as a fraction of the group size; \code{0.33} reproduces the usual
+"less than a third missing" rule, applied only to the groups in that
+contrast. Leave both \code{NULL} to test everything (the old behaviour).
+A protein dropped for one contrast gets \code{NA} in that contrast's
+columns only.}
 }
 \value{
 SummarizedExperiment with the results of the test added to the rowData

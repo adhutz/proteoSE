@@ -30,3 +30,21 @@ test_that("test_diff_limma() runs on its default fdr.type", {
   expect_true("treat_vs_ctrl_p.adj" %in%
                 colnames(SummarizedExperiment::rowData(res)))
 })
+
+test_that("perc_missing drops a protein only from contrasts whose groups miss it", {
+  se <- make_test_se(n_features = 300, conditions = c("ctrl", "a", "b"))
+  m <- SummarizedExperiment::assay(se)
+  m["P1", se$condition == "b"] <- NA   # P1 absent in b only
+  SummarizedExperiment::assay(se) <- m
+
+  res <- suppressWarnings(test_diff_limma(se, advanced_contrast = c("a - ctrl", "b - ctrl"),
+                         fdr.type = "BH", perc_missing = 0.33))  # limma warns on the NA row
+  rd <- as.data.frame(SummarizedExperiment::rowData(res))
+  rownames(rd) <- rd$name
+
+  expect_false(is.na(rd["P1", "a_vs_ctrl_p.adj"]))
+  expect_true(is.na(rd["P1", "b_vs_ctrl_p.adj"]))
+  expect_error(test_diff_limma(se, advanced_contrast = "a - ctrl",
+                               n_missing = 1, perc_missing = 0.3),
+               "only one of")
+})

@@ -50,6 +50,16 @@ test_diff_long <- function(se){
 #'   Unnamed elements are named by replacing \code{" - "} with \code{"_vs_"},
 #'   so \code{"condA - condB"} alone gives \code{condA_vs_condB_diff} columns.
 #' @param fdr.type character string specifying the method to use for multiple testing correction. Default is "Strimmer's qvalue(t)".
+#' @param n_missing Integer or \code{NULL}. Per contrast, drop proteins with
+#'   more than this many missing values in any group the contrast depends on,
+#'   before the multiple-testing correction. Mutually exclusive with
+#'   \code{perc_missing}.
+#' @param perc_missing Numeric in \[0, 1\] or \code{NULL}. As \code{n_missing},
+#'   but as a fraction of the group size; \code{0.33} reproduces the usual
+#'   "less than a third missing" rule, applied only to the groups in that
+#'   contrast. Leave both \code{NULL} to test everything (the old behaviour).
+#'   A protein dropped for one contrast gets \code{NA} in that contrast's
+#'   columns only.
 #'
 #' @return SummarizedExperiment with the results of the test added to the rowData
 #' @export
@@ -65,114 +75,161 @@ test_diff_long <- function(se){
 #' @importFrom stats model.matrix 
 #' @import dplyr
 
-test_diff_limma <- function (se, design_formula = formula(~0 + condition), advanced_contrast = NULL, 
-                       fdr.type = c("Strimmer's qvalue(t)", "Strimmer's qvalue(p)", 
-                                    "BH", "Storey's qvalue")) 
-{
+test_diff_limma <- function(se, design_formula = formula(~0 + condition),
+                            advanced_contrast = NULL,
+                            fdr.type = c("Strimmer's qvalue(t)", "Strimmer's qvalue(p)",
+                                         "BH", "Storey's qvalue"),
+                            n_missing = NULL, perc_missing = NULL) {
+  
   .assert_se(se, require_coldata = all.vars(design_formula))
   fdr.type <- match.arg(fdr.type)
-
+  
+  # mutually-exclusive filter args, validated up front
+  if (!is.null(n_missing) && !is.null(perc_missing)) {
+    stop("Specify only one of 'n_missing' or 'perc_missing', not both.", call. = FALSE)
+  }
+  
   col_data <- colData(se)
   raw <- assay(se)
   
-  variables <- terms.formula(design_formula) %>% attr(., "variables") %>% 
+  variables <- terms.formula(design_formula) %>% attr(., "variables") %>%
     as.character() %>% .[-1]
-  
   for (var in variables) {
     temp <- factor(col_data[[var]])
     assign(var, temp)
   }
-  
   design <- model.matrix(design_formula, data = environment())
   colnames(design) <- gsub("condition", "", colnames(design))
   conditions <- as.character(unique(condition))
   
-  cntrst = advanced_contrast
-
+  cntrst <- advanced_contrast
   if (is.null(cntrst)) {
     stop("test_diff_limma() needs at least one contrast. Pass e.g. ",
          "advanced_contrast = \"", conditions[[1]], " - ",
          conditions[[min(2, length(conditions))]], "\". Conditions in this ",
-         "object: ", paste(conditions, collapse = ", "), ".", call. = FALSE)
+         "object: ", paste(conditions, collapse = ", "), ".",
+         call. = FALSE)
   }
-
   # An unnamed contrast gets the package's <a>_vs_<b> convention, which is what
   # every downstream function (validate_se(), plot_volcano(), ...) looks for.
   nm <- names(cntrst)
   if (is.null(nm)) nm <- rep("", length(cntrst))
   nm[!nzchar(nm)] <- gsub(" - ", "_vs_", cntrst[!nzchar(nm)])
   names(cntrst) <- nm
-
+  
   .msg("Tested contrasts: {paste(names(cntrst), collapse = ', ')}")
   
-  fit <- lmFit(raw, design = design)
+  # one canonical parser, reused by both the existing NA-refit logic
+  # and the new missingness mask - previously each had its own inline
+  # strsplit, which is exactly the kind of duplication that drifts out of
+  # sync. This is the proteoSE-fixed regex (handles parens/plus/division),
+  # not DEP2's original simple " - " split.
+  .extract_contrast_groups <- function(contrast_str) {
+    g <- strsplit(contrast_str, " - |\\(|\\)| \\+ ") %>% unlist()
+    g[!g == "" & !grepl("/", g)]
+  }
   
+  fit <- lmFit(raw, design = design)
   made_contrasts <- makeContrasts(contrasts = cntrst, levels = design)
   # limma <= 3.64 names these columns after the contrast string, >= 3.68 after
-  # names(contrasts). Everything below indexes by the string, so fix it here
-  # rather than depending on the version.
+  # names(contrasts). Everything below indexes by the string, so fix it here.
   colnames(made_contrasts) <- cntrst
-  
   contrast_fit <- contrasts.fit(fit, made_contrasts)
   
   if (any(is.na(raw))) {
     for (i in cntrst) {
-      
-      covariates <- strsplit(i, " - |\\(|\\)| \\+ ") %>% unlist
-      covariates <- covariates[!covariates == "" & !grepl("/", covariates)]
-      
+      covariates <- .extract_contrast_groups(i) 
       single_contrast <- makeContrasts(contrasts = i, levels = covariates)
       single_contrast_fit <- contrasts.fit(fit[, covariates], single_contrast)
-      
-      contrast_fit$coefficients[, i] <- single_contrast_fit$coefficients[, 
-                                                                         1]
-      contrast_fit$stdev.unscaled[, i] <- single_contrast_fit$stdev.unscaled[, 
-                                                                             1]
-      
+      contrast_fit$coefficients[, i]  <- single_contrast_fit$coefficients[, 1]
+      contrast_fit$stdev.unscaled[, i] <- single_contrast_fit$stdev.unscaled[, 1]
     }
   }
+  
   eB_fit <- eBayes(contrast_fit, trend = FALSE)
-  retrieve_fun <- function(comp, fit = eB_fit, fdr.type) {
-    res <- topTable(fit, sort.by = "t", coef = comp, number = Inf, 
-                    confint = TRUE)
+  
+  # precompute, once, a per-contrast logical mask over genes - TRUE
+  # means every group that contrast depends on clears the completeness bar
+  # for that gene. Built directly from raw + condition, independent of the
+  # fitted model, so it costs nothing to compute upfront for every contrast.
+  missing_mask <- NULL
+  if (!is.null(n_missing) || !is.null(perc_missing)) {
+    group_size <- table(condition)
+    detected_n <- sapply(levels(condition), function(g)
+      rowSums(!is.na(raw[, condition == g, drop = FALSE])))
+    colnames(detected_n) <- levels(condition)
+    rownames(detected_n) <- rownames(raw)
+    
+    group_passes <- function(g) {
+      if (!is.null(n_missing)) {
+        (as.numeric(group_size[g]) - detected_n[, g]) <= n_missing
+      } else {
+        (1 - detected_n[, g] / as.numeric(group_size[g])) <= perc_missing
+      }
+    }
+    
+    missing_mask <- lapply(cntrst, function(i) {
+      covariates <- .extract_contrast_groups(i)
+      pass_mat <- vapply(covariates, group_passes, logical(nrow(raw)))
+      apply(pass_mat, 1, all)
+    })
+    names(missing_mask) <- cntrst
+  }
+  
+  retrieve_fun <- function(comp, fit = eB_fit, fdr.type, missing_mask = NULL) {
+    res <- topTable(fit, sort.by = "t", coef = comp, number = Inf, confint = TRUE)
     res <- res[!is.na(res$t), ]
+    
+    # drop genes failing this contrast's completeness check BEFORE any
+    # FDR calculation below, so BH/qvalue/fdrtool all operate on exactly the
+    # gene set that was actually valid to test for THIS contrast - not the
+    # full gene list with some entries that shouldn't have been in the
+    # correction denominator to begin with.
+    if (!is.null(missing_mask)) {
+      ok <- missing_mask[[comp]][rownames(res)]
+      res <- res[ok, ]
+    }
+    
     if (fdr.type == "Strimmer's qvalue(t)") {
       fdr_res <- fdrtool(res$t, plot = FALSE, verbose = FALSE)
       res$qval <- fdr_res$qval
     }
     if (fdr.type == "Strimmer's qvalue(p)") {
-      fdr_res <- fdrtool(res$P.Value, statistic = "pvalue", 
-                         plot = FALSE, verbose = FALSE)
+      fdr_res <- fdrtool(res$P.Value, statistic = "pvalue", plot = FALSE, verbose = FALSE)
       res$qval <- fdr_res$qval
     }
     if (fdr.type == "BH") {
-      padj <- p.adjust(res$P.Value, method = "BH")
-      res$qval = padj
+      res$qval <- p.adjust(res$P.Value, method = "BH")
     }
     if (fdr.type == "Storey's qvalue") {
-      qval_res = qvalue::qvalue(res$P.Value)
-      res$qval = qval_res$qvalues
+      qval_res <- qvalue::qvalue(res$P.Value)
+      res$qval <- qval_res$qvalues
     }
     res$comparison <- rep(comp, dim(res)[1])
     res <- tibble::rownames_to_column(res)
     return(res)
   }
+  
   .msg("Multiple-testing correction: {fdr.type}")
-  limma_res <- purrr::map_df(cntrst, retrieve_fun, fdr.type = fdr.type)
+  limma_res <- purrr::map_df(cntrst, retrieve_fun, fdr.type = fdr.type, missing_mask = missing_mask)
+  limma_res$comparison <- names(cntrst)[match(limma_res$comparison, cntrst)]
   
-  limma_res$comparison = names(cntrst)[match(limma_res$comparison, 
-                                             cntrst)]
+  # NOTE: a gene that fails completeness for one contrast but not another
+  # simply has no row for that contrast in limma_res - pivot_wider (below)
+  # fills the resulting gap with NA automatically, so that contrast's
+  # diff/CI/t.stastic/p.val/p.adj columns come out NA for that gene without
+  # any extra bookkeeping needed here.
+  table <- limma_res %>% dplyr::select(rowname, logFC, CI.L, CI.R, t, P.Value, qval, comparison) %>%
+    tidyr::gather(variable, value, -c(rowname, comparison)) %>%
+    mutate(variable = recode(variable, logFC = "diff", t = "t.stastic",
+                             P.Value = "p.val", qval = "p.adj")) %>%
+    tidyr::unite(temp, comparison, variable) %>%
+    tidyr::pivot_wider(names_from = temp, values_from = value)
   
-  table <- limma_res %>% dplyr::select(rowname, logFC, CI.L, 
-                                       CI.R, t, P.Value, qval, comparison) %>% tidyr::gather(variable, 
-                                                                                             value, -c(rowname, comparison)) %>% mutate(variable = recode(variable, 
-                                                                                                                                                          logFC = "diff", t = "t.stastic", P.Value = "p.val", qval = "p.adj")) %>% 
-    tidyr::unite(temp, comparison, variable) %>% tidyr::pivot_wider(names_from = temp, values_from = value)
-  
-  rowData(se) <- left_join(as.data.frame(rowData(se)), table, 
-                       by = c("name" = "rowname"))
+  rowData(se) <- left_join(as.data.frame(rowData(se)), table, by = c(name = "rowname"))
   return(se)
 }
+
 
 ########################################################################
 ########################################################################
