@@ -15,6 +15,13 @@ test_that("add_assay puts the new assay first and retains the old one", {
   expect_equal(SummarizedExperiment::assay(se2, "intensity"), original)
 })
 
+test_that("add_assay keeps an unnamed main assay (as importers make it) as 'raw'", {
+  se <- make_test_se()
+  names(SummarizedExperiment::assays(se)) <- NULL
+  se2 <- add_assay(se, SummarizedExperiment::assay(se) * 2, "scaled")
+  expect_identical(SummarizedExperiment::assayNames(se2), c("scaled", "raw"))
+})
+
 test_that("add_assay does not change the dimensions of the object", {
   se <- make_test_se(n_features = 8)
   new_mat <- SummarizedExperiment::assay(se) * 2

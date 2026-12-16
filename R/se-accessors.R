@@ -99,6 +99,8 @@ add_assay <- function(se, new_assay, name, withDimnames = TRUE){
     }
     temp <- assay(se)
     temp_n <- names(assays(se))[1]
+    # the importers (via DEP2::make_se) leave the main assay unnamed
+    if (is.null(temp_n) || is.na(temp_n) || !nzchar(temp_n)) temp_n <- "raw"
     assay(se, withDimnames = withDimnames) <- new_assay
     assays(se, withDimnames = withDimnames)[[1]] <- new_assay
     names(assays(se))[1] <- name
