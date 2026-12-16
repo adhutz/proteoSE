@@ -1,0 +1,163 @@
+---
+title: "7 · Reshape, save, export"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", message = FALSE,
+                      fig.width = 7, fig.height = 4)
+```
+
+**Goal:** get your results out of the object: as a table for colleagues,
+in the shape ggplot wants for custom figures, and saved so you never have
+to rerun everything.
+
+<details><summary>**Catch-up**: run this if you're starting here</summary>
+
+```{r, warning = FALSE}
+library(proteoSE)
+library(SummarizedExperiment)
+se <- optimized_spectronaut_to_se(
+  report         = system.file("extdata", "example_project_report.tsv",     package = "proteoSE"),
+  conditionSetup = system.file("extdata", "example_project_conditions.tsv", package = "proteoSE"),
+  candidates     = NULL)
+se_filt <- filter_perseus(se, perc_na = 0.33, filter_mode = "each_group")
+se_imp  <- impute_perseus(se_filt)
+se_diff <- test_diff_limma(se_imp,
+  advanced_contrast = c("TreatA - Ctrl", "TreatB - Ctrl"), fdr.type = "BH")
+se_diff <- DEP2::add_rejections(se_diff, alpha = 0.05, lfc = 1)
+```
+</details>
+
+## Wide and long
+
+The same data can be laid out two ways:
+
+```
+WIDE: one row per protein               LONG: one row per protein × sample
+gene    Ctrl_1  Ctrl_2  TreatA_1        gene    sample    intensity
+ATF4    18.2    18.0    20.1            ATF4    Ctrl_1    18.2
+EIF3D   16.1    16.3    18.9            ATF4    Ctrl_2    18.0
+                                        ATF4    TreatA_1  20.1
+                                        EIF3D   Ctrl_1    16.1
+                                        ...
+```
+
+**Wide** is what people want in Excel. **Long** is what ggplot wants:
+every column is one variable you can put on an axis, a colour or a facet.
+
+## Wide: a results table for Excel
+
+```{r}
+wide <- DEP2::get_df_wide(se_diff)
+dim(wide)
+head(colnames(wide), 20)
+```
+
+One row per protein: intensities per sample, annotation, and every
+`_diff` / `_p.adj` / `_significant` column. Write it out:
+
+```{r, eval = FALSE}
+write.csv(wide, "results_all_proteins.csv", row.names = FALSE)
+
+# a real .xlsx file (install once with install.packages("writexl")):
+writexl::write_xlsx(wide, "results_all_proteins.xlsx")
+```
+
+Just the hits, with just the columns a colleague needs:
+
+```{r}
+hits_A <- wide[which(wide$TreatA_vs_Ctrl_significant),
+               c("gene_names", "protein_ids", "TreatA_vs_Ctrl_diff", "TreatA_vs_Ctrl_p.adj")]
+hits_A <- hits_A[order(hits_A$TreatA_vs_Ctrl_p.adj), ]
+head(hits_A)
+```
+
+## Long: intensities for custom plots
+
+```{r}
+long <- DEP2::get_df_long(se_diff)
+head(long[, c("gene_names", "sample", "condition", "intensity")])
+```
+
+Now any plot is a few lines of ggplot. Here, a handful of proteins across
+conditions:
+
+```{r}
+library(ggplot2)
+goi <- c("ATF4", "EIF2AK3", "HSP90AB1")
+
+ggplot(long[long$gene_names %in% goi, ],
+       aes(x = condition, y = intensity, colour = condition)) +
+  geom_point(position = position_jitter(width = 0.15)) +
+  facet_wrap(~ gene_names, scales = "free_y") +
+  labs(y = "log2 intensity") +
+  theme_bw()
+```
+
+How to read a ggplot call: `ggplot(data, aes(...))` says which **columns**
+go where (x, y, colour). Each `+ geom_...()` adds a layer, `facet_wrap()`
+makes one panel per value of a column, and `theme_...()` controls the look.
+For more, the [R Graph Gallery](https://r-graph-gallery.com/) has a
+copy-paste example for every plot type.
+
+## Results of all contrasts in one long table
+
+```{r}
+res_long <- test_diff_long(se_diff)
+head(res_long[, c("gene_names", "contrast", "diff", "significant")])
+```
+
+One row per protein × contrast. Handy for counting or plotting across
+contrasts:
+
+```{r}
+table(res_long$contrast, res_long$significant)
+```
+
+## Reshaping any table yourself
+
+If a table is wide and you need it long (or the reverse), use **tidyr**:
+
+```{r}
+library(tidyr)
+small <- data.frame(gene = c("ATF4", "EIF3D"),
+                    Ctrl = c(18.2, 16.1), TreatA = c(20.1, 18.9))
+long_small <- pivot_longer(small, cols = -gene,
+                           names_to = "condition", values_to = "intensity")
+long_small
+pivot_wider(long_small, names_from = condition, values_from = intensity)
+```
+
+`cols = -gene` means "every column except `gene`". Those become the new
+rows.
+
+## Save your work
+
+Save the object at the end of each analysis. It holds everything: raw
+values, imputed values, annotation and all test results.
+
+```{r, eval = FALSE}
+saveRDS(se_diff, "se_diff.rds")
+# next week:
+se_diff <- readRDS("se_diff.rds")
+```
+
+And record which package versions you used, for your methods section and
+for anyone trying to reproduce it:
+
+```{r, eval = FALSE}
+writeLines(capture.output(sessionInfo()), "session_info.txt")
+```
+
+## You're done
+
+That's the full analysis. For your own data, start from the template:
+
+```r
+rmarkdown::draft("my_analysis.Rmd", template = "proteoSE-analysis",
+                 package = "proteoSE", edit = FALSE)
+```
+
+**Where next:** phosphoproteomics is in the
+[phospho vignette](Phosphoproteome_analysis.html); every function is
+listed under [Reference](../reference/index.html).

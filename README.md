@@ -36,6 +36,12 @@ A few optional features sit behind `Suggests` and are only needed if you use the
 need them say so and name the install command. To pull everything in up front, add
 `dependencies = TRUE` to the call above.
 
+## Cookbook (new to R or proteomics statistics?)
+The [cookbook](https://adhutz.github.io/proteoSE/articles/cookbook.html) takes
+you from a Spectronaut export to volcano plots, heatmaps and GO enrichment in eight
+short chapters, assuming no R or statistics background. For your own data, start from
+the template: `rmarkdown::draft("my_analysis.Rmd", "proteoSE-analysis", package = "proteoSE")`.
+
 ## Worked example
 [`vignettes/articles/worked_example.Rmd`](vignettes/articles/worked_example.Rmd) walks one fictional project all the
 way from a raw Spectronaut report to an interactive `iSEE` browser, with real figures

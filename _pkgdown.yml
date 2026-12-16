@@ -3,13 +3,34 @@ url: https://adhutz.github.io/proteoSE/
 template:
   bootstrap: 5
 
+navbar:
+  structure:
+    left: [intro, cookbook, reference, articles, news]
+  components:
+    cookbook:
+      text: Cookbook
+      href: articles/cookbook.html
+
 articles:
 - title: Get started
   navbar: ~
   contents:
   - proteoSE
   - Phosphoproteome_analysis
+- title: Cookbook
+  desc: From Spectronaut export to figures, for people new to R and statistics.
+  contents:
+  - articles/cookbook
+  - articles/cookbook_00_r_basics
+  - articles/cookbook_01_import
+  - articles/cookbook_02_qc_filter
+  - articles/cookbook_03_missing_values
+  - articles/cookbook_04_differential
+  - articles/cookbook_05_plots
+  - articles/cookbook_06_go
+  - articles/cookbook_07_reshape_export
 - title: Worked example
+  desc: The whole pipeline on one page, for readers who know the field.
   contents:
   - articles/worked_example
 

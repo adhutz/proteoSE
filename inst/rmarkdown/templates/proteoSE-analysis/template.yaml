@@ -1,0 +1,5 @@
+name: proteoSE analysis
+description: >
+  Spectronaut proteomics analysis from import to GO enrichment, step by step,
+  with checkpoints. Follows the proteoSE cookbook.
+create_dir: false

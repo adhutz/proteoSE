@@ -1,0 +1,143 @@
+---
+title: "5 · Plots: volcano & heatmap"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", message = FALSE,
+                      fig.width = 7, fig.height = 5)
+```
+
+**Goal:** the two figures every proteomics paper has: a volcano plot per
+comparison and a heatmap of the hits. Also how to check a hit and how to
+save figures.
+
+<details><summary>**Catch-up**: run this if you're starting here</summary>
+
+```{r, warning = FALSE}
+library(proteoSE)
+library(SummarizedExperiment)
+se <- optimized_spectronaut_to_se(
+  report         = system.file("extdata", "example_project_report.tsv",     package = "proteoSE"),
+  conditionSetup = system.file("extdata", "example_project_conditions.tsv", package = "proteoSE"),
+  candidates     = NULL)
+se_filt <- filter_perseus(se, perc_na = 0.33, filter_mode = "each_group")
+se_imp  <- impute_perseus(se_filt)
+se_diff <- test_diff_limma(se_imp,
+  advanced_contrast = c("TreatA - Ctrl", "TreatB - Ctrl", "TreatA - TreatB",
+                        both_vs_Ctrl = "(TreatA + TreatB)/2 - Ctrl"),
+  fdr.type = "BH")
+se_diff <- DEP2::add_rejections(se_diff, alpha = 0.05, lfc = 1)
+```
+</details>
+
+## Volcano plot
+
+One dot per protein. **x** = log2 fold change (left: down, right: up),
+**y** = −log10 p-value (higher means more certain). Hits sit in the top
+corners.
+
+```{r}
+v <- proteoSE::plot_volcano(se_diff, contrast = "TreatA_vs_Ctrl",
+                            sig_from_column = TRUE, top_n_sign = 15)
+v$plot_out
+```
+
+Notes:
+
+* `proteoSE::` because DEP2 has its own `plot_volcano()` (chapter 0).
+* `sig_from_column = TRUE` colours by the hits you called with
+  `add_rejections()`, so the plot and your hit list always agree.
+* It returns a list: `v$plot_out` is the plot, `v$df_out` the data behind it.
+* Highlight proteins you care about with `target_names = c("ATF4", "EIF2AK3")`.
+
+**What a healthy volcano looks like:** roughly symmetric, most dots at the
+bottom middle. If everything leans to one side, suspect a normalization
+problem (chapter 3).
+
+## Check a hit before you believe it
+
+Before building a story on a protein, look at its raw values. Were they
+measured or invented by imputation?
+
+```{r}
+p <- "EIF2AK3"
+data.frame(condition = se_diff$condition,
+           value     = assay(se_diff)[p, ],
+           imputed   = assay(se_diff, "imputed")[p, ] == 1)
+```
+
+A hit that's "up in TreatA" because Ctrl was all imputed tells you the
+protein was *undetected* in Ctrl. That might be real, but say so.
+
+## Heatmap with ComplexHeatmap
+
+A heatmap shows a matrix as colours. Rows are proteins, columns are samples.
+We plot only the hits, and **centre each row** (subtract its mean) so the
+colour shows "higher or lower than this protein's average" instead of raw
+abundance. Otherwise abundant proteins would dominate.
+
+```{r}
+library(ComplexHeatmap)
+
+hits <- se_diff[which(rowData(se_diff)$significant), ]
+m <- assay(hits)
+m <- m - rowMeans(m)              # centre each protein
+
+Heatmap(m,
+        name           = "log2 vs\nmean",
+        column_split   = hits$condition,   # one block per condition
+        row_km         = 4,                # cut proteins into 4 clusters
+        show_row_names = FALSE)
+```
+
+Read it as blocks: each row cluster is a group of proteins that behave
+alike, for example "up in TreatA only" or "down in TreatB only".
+
+Arguments you'll want:
+
+| argument | does |
+|---|---|
+| `row_km = 4` | k-means clusters of proteins (try 3–6). Rerunning can shuffle the cluster order; call `set.seed(1)` first for a stable result |
+| `column_split = hits$condition` | gaps between conditions |
+| `cluster_columns = FALSE` | keep samples in their original order |
+| `show_row_names = TRUE` | gene names (only readable for < ~60 proteins) |
+| `top_annotation = HeatmapAnnotation(condition = hits$condition)` | coloured bar above the columns |
+
+Full manual, when you need more:
+<https://jokergoo.github.io/ComplexHeatmap-reference/book/>
+
+**Which proteins are in which cluster?** You'll want this for GO analysis
+(chapter 6). `plot_heatmap_clustered()` makes a k-means heatmap and returns
+the cluster membership:
+
+```{r}
+hm <- plot_heatmap_clustered(hits, k = 4)   # draws the heatmap, too
+head(hm$clusters)
+```
+
+It uses a fixed random seed, so the clusters are the same every run. The
+"heatmap has not been initialized" warnings come from inside DEP2 and are
+harmless.
+
+## Saving figures
+
+ggplot-based plots (volcano, PCA, ...):
+
+```{r, eval = FALSE}
+ggplot2::ggsave("volcano_TreatA.pdf", v$plot_out, width = 6, height = 5)
+```
+
+Heatmaps and anything else:
+
+```{r, eval = FALSE}
+pdf("heatmap_hits.pdf", width = 6, height = 8)
+draw(Heatmap(m, name = "log2 vs\nmean", column_split = hits$condition, row_km = 4))
+dev.off()
+```
+
+Save as **PDF**: it stays sharp at any size and can be edited in
+Illustrator/Inkscape. Use PNG only for slides.
+
+## Next
+
+[6 · GO enrichment →](cookbook_06_go.html)
