@@ -144,12 +144,12 @@ Decide on two thresholds, a **significance** (`p.adj`) and a minimum **effect
 size** (`|log2FC|`), and flag proteins that pass both:
 
 ```{r}
-se_diff <- DEP2::add_rejections(se_diff, alpha = 0.05, lfc = 1)
+se_diff <- DEP2::add_rejections(se_diff, alpha = 0.05, lfc = 0.58)
 res <- as.data.frame(rowData(se_diff))
 colSums(res[, grep("_significant$", colnames(res))])
 ```
 
-`lfc = 1` means at least 2-fold, a common choice. `lfc = 0.58` (1.5-fold) is
+`lfc = 0.58` means at least 1.5-fold, which is what we use. `lfc = 1` (2-fold) is
 also used. **Pick thresholds before you look at results**, and write them in
 your methods. The column `significant` is TRUE if a protein is a hit in
 *any* contrast.
@@ -178,6 +178,8 @@ Use this when you'd rather not invent data, and compare: real hits should
 show up both ways. If a protein is missing in *all* replicates of a group,
 limma warns "Partial NA coefficients". That's expected; `perc_missing`
 removes those proteins from the affected contrasts anyway.
+
+*Personally I like it. But I've never seen something like this in a publication. Maybe use it carefully until we feel confident about it. The alternative is: Impute everywhere with low values where a condition has 70-100% missing data. Otherwise dont impute. This will minimize the artificial data while still giving you results for proteins specific for one condition. Still artificial...there really is no good solution*
 
 ## Next
 

@@ -24,7 +24,7 @@ se_filt <- filter_perseus(se, perc_na = 0.33, filter_mode = "each_group")
 se_imp  <- impute_perseus(se_filt)
 se_diff <- test_diff_limma(se_imp,
   advanced_contrast = c("TreatA - Ctrl", "TreatB - Ctrl"), fdr.type = "BH")
-se_diff <- DEP2::add_rejections(se_diff, alpha = 0.05, lfc = 1)
+se_diff <- DEP2::add_rejections(se_diff, alpha = 0.05, lfc = 0.58)
 ```
 </details>
 

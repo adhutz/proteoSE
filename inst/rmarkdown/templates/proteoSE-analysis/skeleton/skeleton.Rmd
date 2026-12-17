@@ -45,7 +45,7 @@ contrasts <- c(                             # <-- CHANGE: chapter 4, "Writing co
 
 max_missing <- 0.33   # filtering: max fraction missing per group   (chapter 2)
 alpha       <- 0.05   # adjusted p-value cut-off                    (chapter 4)
-min_lfc     <- 1      # minimum |log2 fold change|; 1 = 2-fold       (chapter 4)
+min_lfc     <- 0.58   # minimum |log2 fold change|; 0.58 = 1.5-fold (chapter 4)
 org_db      <- "org.Hs.eg.db"   # human; mouse: "org.Mm.eg.db"       (chapter 6)
 ```
 

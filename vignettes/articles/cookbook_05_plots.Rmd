@@ -26,7 +26,7 @@ se_diff <- test_diff_limma(se_imp,
   advanced_contrast = c("TreatA - Ctrl", "TreatB - Ctrl", "TreatA - TreatB",
                         both_vs_Ctrl = "(TreatA + TreatB)/2 - Ctrl"),
   fdr.type = "BH")
-se_diff <- DEP2::add_rejections(se_diff, alpha = 0.05, lfc = 1)
+se_diff <- DEP2::add_rejections(se_diff, alpha = 0.05, lfc = 0.58)
 ```
 </details>
 
