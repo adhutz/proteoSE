@@ -7,7 +7,8 @@
 to_pdf(.data, filename, w = 7, h = 7)
 }
 \arguments{
-\item{.data}{plot object}
+\item{.data}{plot object (ggplot, base plot object, or a ComplexHeatmap
+Heatmap / HeatmapList, which is drawn with ComplexHeatmap::draw())}
 
 \item{filename}{String specifying filename. Can also specify path.}
 

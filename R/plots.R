@@ -1549,8 +1549,9 @@ theme_proteoSE <- function() {
 #' 
 #' Convenience function to print plots as pdf document. 
 #'
-#' @param .data plot object
-#' @param filename String specifying filename. Can also specify path. 
+#' @param .data plot object (ggplot, base plot object, or a ComplexHeatmap
+#'   Heatmap / HeatmapList, which is drawn with ComplexHeatmap::draw())
+#' @param filename String specifying filename. Can also specify path.
 #' @param w width in inches
 #' @param h height in inches
 #'
@@ -1565,8 +1566,12 @@ to_pdf<-function(.data, filename, w=7,h=7){
         colormodel = "srgb",    # Color model (cmyk is required for most publications)
         onefile=T)          # Paper size
   
-  # Creating a plot
-  plot(.data)
+  # Creating a plot; heatmaps of ComplexHeatmap are drawn with draw()
+  if (inherits(.data, c("Heatmap", "HeatmapList"))) {
+    ComplexHeatmap::draw(.data)
+  } else {
+    plot(.data)
+  }
   # Closing the graphical device
   dev.off() 
 }
