@@ -37,7 +37,8 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::pkgdown, local::.
+          # cmapR: see R-CMD-check.yaml (cytolib fails to compile; not needed here)
+          extra-packages: any::pkgdown, local::., cmapR=?ignore
           needs: website
 
       - name: Build site
