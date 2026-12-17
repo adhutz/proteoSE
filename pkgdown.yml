@@ -1,0 +1,20 @@
+pandoc: 3.8.3
+pkgdown: 2.2.1
+pkgdown_sha: ~
+articles:
+  articles/cookbook_00_r_basics: cookbook_00_r_basics.html
+  articles/cookbook_01_import: cookbook_01_import.html
+  articles/cookbook_02_qc_filter: cookbook_02_qc_filter.html
+  articles/cookbook_03_missing_values: cookbook_03_missing_values.html
+  articles/cookbook_04_differential: cookbook_04_differential.html
+  articles/cookbook_05_plots: cookbook_05_plots.html
+  articles/cookbook_06_go: cookbook_06_go.html
+  articles/cookbook_07_reshape_export: cookbook_07_reshape_export.html
+  articles/cookbook: cookbook.html
+  Phosphoproteome_analysis: Phosphoproteome_analysis.html
+  proteoSE: proteoSE.html
+  articles/worked_example: worked_example.html
+last_built: 2026-12-17T11:04Z
+urls:
+  reference: https://adhutz.github.io/proteoSE/reference
+  article: https://adhutz.github.io/proteoSE/articles
