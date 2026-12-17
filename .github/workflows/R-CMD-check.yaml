@@ -23,6 +23,7 @@ jobs:
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes
+      _R_CHECK_FORCE_SUGGESTS_: false
     steps:
       - uses: actions/checkout@v4
 
@@ -35,7 +36,9 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::rcmdcheck
+          # cmapR (Suggests, GCT helpers only) pulls in flowCore -> cytolib, which
+          # fails to compile on current runners (Boost error); nothing we run needs it.
+          extra-packages: any::rcmdcheck, cmapR=?ignore
           needs: check
 
       - uses: r-lib/actions/check-r-package@v2
